@@ -869,6 +869,32 @@ sStore.save()
 check(StrengthStore(directory: strengthDir).workouts.count == 1, "Strength workouts survive a reload")
 try? FileManager.default.removeItem(at: strengthDir)
 
+// MARK: Bad readings must not crash Recovery
+
+section("Recovery with bad readings")
+var badHistory = (0..<14).map { i -> DayRecord in
+    var r = DayRecord(date: DayKey.addDays("2026-11-20", i))
+    r.restingHR = 52 + Double(i % 3)
+    r.hrvRmssd = 70 + Double(i % 4)
+    r.respiratoryRate = 15
+    return r
+}
+badHistory[5].hrvRmssd = 0
+badHistory[7].hrvRmssd = -3
+badHistory[9].hrvRmssd = .nan
+badHistory[10].restingHR = 0
+badHistory[11].respiratoryRate = .infinity
+var badToday = DayRecord(date: "2026-12-09")
+badToday.restingHR = 53
+badToday.hrvRmssd = 72
+let badResult = RecoveryEngine.compute(dateKey: "2026-12-09", today: badToday, history: badHistory, sleepPerformance: 80)
+check(badResult != nil, "Recovery computes with 0, negative and NaN readings in history")
+check((badResult?.score ?? 0) >= 1 && (badResult?.score ?? 100) <= 99, "Recovery score stays in range with bad readings")
+var zeroToday = DayRecord(date: "2026-12-09")
+zeroToday.hrvRmssd = 0
+zeroToday.restingHR = .nan
+check(RecoveryEngine.compute(dateKey: "2026-12-09", today: zeroToday, history: badHistory, sleepPerformance: .nan) == nil, "A day with only bad readings has no Recovery instead of crashing")
+
 // MARK: Ergebnis
 
 print("")

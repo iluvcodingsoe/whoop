@@ -164,7 +164,7 @@ public enum IllnessEngine {
         let drifting = withStreaks.filter(\.isDrifting)
         let out = withStreaks.filter(\.isOut)
         if drifting.count >= 2 { raw += Double(drifting.count - 1) * 1.2 }
-        let score = Int(min(100, (100 * (1 - exp(-raw / 5))).rounded()))
+        let score = raw.isFinite ? Int(min(100, max(0, (100 * (1 - exp(-raw / 5))).rounded()))) : 0
 
         // Level rules: one odd reading is a "watch" at most.
         let respiratoryOut = out.contains { $0.kind == .respiratoryRate }
