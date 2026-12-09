@@ -151,7 +151,9 @@ public final class SyncEngine: @unchecked Sendable {
             )
             let grouped = Self.groupByNight(result.samples)
             for (key, values) in grouped {
-                update(key) { $0.hrvRmssd = Stats.mean(values) }
+                let good = values.filter { $0.isFinite && $0 > 0 }
+                guard !good.isEmpty else { continue }
+                update(key) { $0.hrvRmssd = Stats.mean(good) }
             }
             if grouped.isEmpty {
                 // Wichtig für die Diagnose: kamen überhaupt Datenpunkte an?
@@ -168,7 +170,7 @@ public final class SyncEngine: @unchecked Sendable {
                         start: windowStart,
                         end: windowEnd
                     )
-                    for (key, value) in daily {
+                    for (key, value) in daily where value.isFinite && value > 0 {
                         update(key) { $0.hrvRmssd = value }
                     }
                     if daily.isEmpty {
@@ -196,7 +198,7 @@ public final class SyncEngine: @unchecked Sendable {
                 start: windowStart,
                 end: windowEnd
             )
-            for (key, value) in values {
+            for (key, value) in values where value.isFinite && value > 0 {
                 update(key) { $0.respiratoryRate = value }
             }
             note("Respiratory rate", "\(values.count) days")
@@ -257,7 +259,7 @@ public final class SyncEngine: @unchecked Sendable {
                 start: windowStart,
                 end: windowEnd
             )
-            for (key, value) in values {
+            for (key, value) in values where value.isFinite && value > 0 {
                 update(key) { $0.restingHR = value }
             }
             note("Resting HR", "\(values.count) days")

@@ -35,8 +35,8 @@ public enum Stats {
 
     /// Perzentil mit linearer Interpolation, p in 0...1.
     public static func percentile(_ values: [Double], _ p: Double) -> Double? {
-        guard !values.isEmpty else { return nil }
-        let sorted = values.sorted()
+        let sorted = values.filter(\.isFinite).sorted()
+        guard !sorted.isEmpty, p.isFinite else { return nil }
         let clamped = clamp(p, 0, 1)
         let position = clamped * Double(sorted.count - 1)
         let lower = Int(position.rounded(.down))
@@ -48,6 +48,7 @@ public enum Stats {
 
     /// Baseline aus einer Werteliste; nil bei weniger als 3 Punkten.
     public static func baseline(_ values: [Double]) -> Baseline? {
+        let values = values.filter(\.isFinite)
         guard values.count >= 3 else { return nil }
         return Baseline(mean: mean(values), sd: standardDeviation(values), count: values.count)
     }

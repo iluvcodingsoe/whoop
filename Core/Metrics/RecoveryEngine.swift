@@ -45,12 +45,21 @@ public enum RecoveryEngine {
         history: [DayRecord],
         sleepPerformance: Double?
     ) -> RecoveryResult? {
-        guard today.hrvRmssd != nil || today.restingHR != nil else { return nil }
+        // Bad readings (0, negative, NaN) from the API must never reach log()
+        // or the score, or Int() traps and the app crashes on launch.
+        func valid(_ v: Double?) -> Double? { v.flatMap { $0.isFinite && $0 > 0 ? $0 : nil } }
+        func finite(_ v: Double?) -> Double? { v.flatMap { $0.isFinite ? $0 : nil } }
+        let todayHRV = valid(today.hrvRmssd)
+        let todayRHR = valid(today.restingHR)
+        let todayResp = valid(today.respiratoryRate)
+        let todayTemp = finite(today.bodyTemp)
+        let todaySpO2 = valid(today.spo2Min)
+        guard todayHRV != nil || todayRHR != nil else { return nil }
 
-        let hrvHistory = history.compactMap { $0.hrvRmssd }.suffix(30).map { log($0) }
-        let rhrHistory = history.compactMap { $0.restingHR }.suffix(30)
-        let respHistory = history.compactMap { $0.respiratoryRate }.suffix(30)
-        let tempHistory = history.compactMap { $0.bodyTemp }.suffix(30)
+        let hrvHistory = history.compactMap { valid($0.hrvRmssd) }.suffix(30).map { log($0) }
+        let rhrHistory = history.compactMap { valid($0.restingHR) }.suffix(30)
+        let respHistory = history.compactMap { valid($0.respiratoryRate) }.suffix(30)
+        let tempHistory = history.compactMap { finite($0.bodyTemp) }.suffix(30)
 
         let hrvBaseline = Stats.baseline(Array(hrvHistory))
         let rhrBaseline = Stats.baseline(Array(rhrHistory))
@@ -59,7 +68,7 @@ public enum RecoveryEngine {
 
         var raw: [(key: String, label: String, score: Double, detail: String)] = []
 
-        if let hrv = today.hrvRmssd {
+        if let hrv = todayHRV {
             let score: Double
             var detail = String(format: "%.0f ms", hrv)
             if let baseline = hrvBaseline {
@@ -72,7 +81,7 @@ public enum RecoveryEngine {
             raw.append(("hrv", "HRV", score, detail))
         }
 
-        if let rhr = today.restingHR {
+        if let rhr = todayRHR {
             let score: Double
             var detail = String(format: "%.0f S/min", rhr)
             if let baseline = rhrBaseline {
@@ -85,12 +94,12 @@ public enum RecoveryEngine {
             raw.append(("rhr", "Resting HR", score, detail))
         }
 
-        if let performance = sleepPerformance {
+        if let performance = sleepPerformance, performance.isFinite {
             let score = Stats.clamp(performance / 100, 0.1, 1.0)
             raw.append(("sleep", "Sleep", score, String(format: "%.0f %% Performance", performance)))
         }
 
-        if let resp = today.respiratoryRate {
+        if let resp = todayResp {
             let score: Double
             var detail = String(format: "%.1f /min", resp)
             if let baseline = respBaseline {
@@ -123,20 +132,21 @@ public enum RecoveryEngine {
         var score = weighted * 100
 
         // Abzüge für Warnsignale
-        if let spo2Min = today.spo2Min, spo2Min < 90 {
+        if let spo2Min = todaySpO2, spo2Min < 90 {
             score -= 7
         }
-        if let temp = today.bodyTemp, let baseline = tempBaseline, baseline.z(temp, minSD: 0.15) > 1.8 {
+        if let temp = todayTemp, let baseline = tempBaseline, baseline.z(temp, minSD: 0.15) > 1.8 {
             score -= 5
         }
 
+        guard score.isFinite else { return nil }
         let final = Int(Stats.clamp(score, 1, 99).rounded())
         let zone: RecoveryZone = final >= 67 ? .green : (final >= 34 ? .yellow : .red)
         // Kalibrierend nur bezogen auf Metriken, die überhaupt Daten liefern.
         // Fehlt z. B. HRV komplett (liefert die API bei manchen Geräten nicht),
         // darf das die Kalibrierung nicht für immer blockieren.
-        let hrvUncalibrated = today.hrvRmssd != nil && !(hrvBaseline?.isReliable ?? false)
-        let rhrUncalibrated = today.restingHR != nil && !(rhrBaseline?.isReliable ?? false)
+        let hrvUncalibrated = todayHRV != nil && !(hrvBaseline?.isReliable ?? false)
+        let rhrUncalibrated = todayRHR != nil && !(rhrBaseline?.isReliable ?? false)
         let calibrating = hrvUncalibrated || rhrUncalibrated
 
         return RecoveryResult(
@@ -145,9 +155,9 @@ public enum RecoveryEngine {
             zone: zone,
             components: components,
             calibrating: calibrating,
-            hrvValue: today.hrvRmssd,
+            hrvValue: todayHRV,
             hrvBaseline: hrvBaseline,
-            rhrValue: today.restingHR,
+            rhrValue: todayRHR,
             rhrBaseline: rhrBaseline
         )
     }
