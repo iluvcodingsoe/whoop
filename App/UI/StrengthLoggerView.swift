@@ -305,8 +305,86 @@ struct SetLogRow: View {
     @State private var weightText = ""
     @State private var repsText = ""
     @State private var loaded = false
+    /// How far the row is slid left to show the Delete button (0 = closed).
+    @State private var swipeOffset: CGFloat = 0
+
+    private let deleteWidth: CGFloat = 76
+    /// Swiping past this distance deletes the set straight away.
+    private let fullSwipe: CGFloat = 170
 
     var body: some View {
+        rowContent
+            .offset(x: swipeOffset)
+            .overlay(alignment: .trailing) {
+                Button(action: deleteSet) {
+                    VStack(spacing: 2) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 15, weight: .semibold))
+                        Text("Delete")
+                            .font(.system(size: 11, weight: .semibold))
+                    }
+                    .foregroundStyle(Color.white)
+                    .frame(width: max(deleteWidth, -swipeOffset))
+                    .frame(maxHeight: .infinity)
+                    .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.red))
+                }
+                .buttonStyle(.plain)
+                .offset(x: max(deleteWidth, -swipeOffset) + swipeOffset)
+                .opacity(swipeOffset < 0 ? 1 : 0)
+                .allowsHitTesting(swipeOffset < 0)
+                .accessibilityHidden(swipeOffset == 0)
+            }
+            .clipped()
+            .contentShape(Rectangle())
+            .simultaneousGesture(swipeGesture)
+            .contextMenu {
+                Button(role: .destructive, action: deleteSet) {
+                    Label("Delete set", systemImage: "trash")
+                }
+            }
+            .accessibilityAction(named: "Delete set", deleteSet)
+    }
+
+    /// Swipe left to reveal Delete, swipe right to hide it, or swipe all the
+    /// way left to delete in one go (like Mail and Messages).
+    private var swipeGesture: some Gesture {
+        DragGesture(minimumDistance: 20)
+            .onChanged { value in
+                let dx = value.translation.width
+                guard abs(dx) > abs(value.translation.height) else { return }
+                let start: CGFloat = swipeOpen ? -deleteWidth : 0
+                swipeOffset = min(0, start + dx)
+            }
+            .onEnded { value in
+                let dx = value.translation.width
+                guard abs(dx) > abs(value.translation.height) else {
+                    withAnimation(.snappy) { swipeOffset = swipeOpen ? -deleteWidth : 0 }
+                    return
+                }
+                let start: CGFloat = swipeOpen ? -deleteWidth : 0
+                let end = start + dx
+                if end < -fullSwipe {
+                    deleteSet()
+                } else {
+                    withAnimation(.snappy) { swipeOffset = end < -deleteWidth / 2 ? -deleteWidth : 0 }
+                }
+            }
+    }
+
+    private var swipeOpen: Bool { swipeOffset <= -deleteWidth + 1 }
+
+    private func deleteSet() {
+        hideKeyboard()
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        withAnimation(.snappy) {
+            model.updateActive { workout in
+                guard let i = workout.entries.firstIndex(where: { $0.id == entryID }) else { return }
+                workout.entries[i].sets.removeAll { $0.id == set.id }
+            }
+        }
+    }
+
+    private var rowContent: some View {
         HStack(spacing: 8) {
             Text("\(number)")
                 .font(.system(size: 15, weight: .bold).monospacedDigit())
@@ -341,16 +419,6 @@ struct SetLogRow: View {
         }
         .padding(.vertical, 4)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(set.done ? Theme.green.opacity(0.10) : Color.clear))
-        .contextMenu {
-            Button(role: .destructive) {
-                model.updateActive { workout in
-                    guard let i = workout.entries.firstIndex(where: { $0.id == entryID }) else { return }
-                    workout.entries[i].sets.removeAll { $0.id == set.id }
-                }
-            } label: {
-                Label("Delete set", systemImage: "trash")
-            }
-        }
         .onAppear {
             guard !loaded else { return }
             loaded = true
