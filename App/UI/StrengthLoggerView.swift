@@ -307,6 +307,8 @@ struct SetLogRow: View {
     @State private var loaded = false
     /// How far the row is slid left to show the Delete button (0 = closed).
     @State private var swipeOffset: CGFloat = 0
+    /// Where the row was when the current swipe began.
+    @State private var dragStart: CGFloat?
 
     private let deleteWidth: CGFloat = 76
     /// Swiping past this distance deletes the set straight away.
@@ -352,16 +354,17 @@ struct SetLogRow: View {
             .onChanged { value in
                 let dx = value.translation.width
                 guard abs(dx) > abs(value.translation.height) else { return }
-                let start: CGFloat = swipeOpen ? -deleteWidth : 0
-                swipeOffset = min(0, start + dx)
+                if dragStart == nil { dragStart = swipeOffset }
+                swipeOffset = min(0, (dragStart ?? 0) + dx)
             }
             .onEnded { value in
+                let start = dragStart ?? swipeOffset
+                dragStart = nil
                 let dx = value.translation.width
                 guard abs(dx) > abs(value.translation.height) else {
-                    withAnimation(.snappy) { swipeOffset = swipeOpen ? -deleteWidth : 0 }
+                    withAnimation(.snappy) { swipeOffset = start < -deleteWidth / 2 ? -deleteWidth : 0 }
                     return
                 }
-                let start: CGFloat = swipeOpen ? -deleteWidth : 0
                 let end = start + dx
                 if end < -fullSwipe {
                     deleteSet()
@@ -370,8 +373,6 @@ struct SetLogRow: View {
                 }
             }
     }
-
-    private var swipeOpen: Bool { swipeOffset <= -deleteWidth + 1 }
 
     private func deleteSet() {
         hideKeyboard()
